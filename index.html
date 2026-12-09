@@ -250,7 +250,7 @@
         if (lat === null || lng === null) continue;
 
         const dept = String(r.Departement || '').trim();
-        const ville = String(r.Ville || 'Lieu non précisé').trim();
+        const ville = String(r.Ville2 || 'Lieu non précisé').trim();
         const typeNorm = normalizeType(r.Type);
 
         if (deptFilter && dept !== deptFilter) continue;
