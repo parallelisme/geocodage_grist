@@ -178,6 +178,7 @@
       object-position: top center;
       flex-shrink: 0;
       border: 1px solid #cbd5e1;
+      background: #f1f5f9;
     }
     .print-callout-text {
       font-size: 9.5px;
@@ -207,6 +208,10 @@
         size: A4 landscape;
         margin: 8mm;
       }
+      * {
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
       html, body, .app-layout, .map-pane, #mapCanvas {
         width: 100% !important;
         height: 100% !important;
@@ -227,6 +232,10 @@
         inset: 0;
         z-index: 950;
         pointer-events: none;
+      }
+      .print-callout img {
+        display: block !important;
+        opacity: 1 !important;
       }
     }
   </style>
@@ -260,9 +269,12 @@
 
   <script>
     const OCCITANIE_CENTER = [43.7, 1.8];
-    const OCCITANIE_ZOOM = 8;
+    const OCCITANIE_ZOOM = 9;
     const ZOOM_THRESHOLD = 11;
-    const WEBISSIMO_IMG_BASE = 'http://webissimo.developpement-durable.gouv.fr/IMG/';
+    // Utilise le protocole courant (https si la page est en https, sinon http) pour limiter les blocages mixed-content
+    const WEBISSIMO_IMG_BASE =
+      (window.location.protocol === 'https:' ? 'https:' : 'http:') +
+      '//webissimo.developpement-durable.gouv.fr/IMG/';
 
     const URL_GEOJSON_DEPT =
       'https://raw.githubusercontent.com/gregoiredavid/france-geojson/master/regions/occitanie/departements-occitanie.geojson';
@@ -321,7 +333,12 @@
     function buildPhotoUrl(suffix) {
       const cleanSuffix = String(suffix || '').trim().replace(/^\/+/, '');
       if (!cleanSuffix) return '';
-      if (/^https?:\/\//i.test(cleanSuffix)) return cleanSuffix;
+      if (/^https?:\/\//i.test(cleanSuffix)) {
+        if (window.location.protocol === 'https:' && cleanSuffix.startsWith('http://')) {
+          return cleanSuffix.replace(/^http:\/\//i, 'https://');
+        }
+        return cleanSuffix;
+      }
       return `${WEBISSIMO_IMG_BASE}${cleanSuffix}`;
     }
 
@@ -458,7 +475,7 @@
 
         for (const p of prefets) {
           const imgHtml = p.photoUrl
-            ? `<img src="${p.photoUrl}" alt="${p.nom}" onerror="this.style.display='none'" />`
+            ? `<img src="${p.photoUrl}" alt="${p.nom}" onerror="this.style.visibility='hidden'" />`
             : '';
 
           cards.push(`
@@ -474,6 +491,27 @@
       }
 
       layer.innerHTML = cards.join('');
+    }
+
+    function waitForPrintImages(timeoutMs = 1500) {
+      const imgs = [...document.querySelectorAll('#printCalloutsLayer img')];
+      if (!imgs.length) return Promise.resolve();
+
+      const pending = imgs.filter(img => !img.complete);
+      if (!pending.length) return Promise.resolve();
+
+      return Promise.race([
+        Promise.all(
+          pending.map(
+            img =>
+              new Promise(resolve => {
+                img.addEventListener('load', resolve, { once: true });
+                img.addEventListener('error', resolve, { once: true });
+              })
+          )
+        ),
+        new Promise(resolve => setTimeout(resolve, timeoutMs))
+      ]);
     }
 
     function renderFiche(loc) {
@@ -546,19 +584,20 @@
         renderFiche(null);
       }
 
-      if (bounds.length > 0) {
-        map.fitBounds(bounds, { padding: [24, 24], maxZoom: 10 });
+      if (bounds.length === 1) {
+        map.setView(bounds[0], 11);
+      } else if (bounds.length > 1) {
+        map.fitBounds(bounds, { padding: [12, 12], maxZoom: 11 });
       }
     }
 
-    function triggerPrint() {
+    async function triggerPrint() {
       if (map) {
         map.invalidateSize({ animate: false });
       }
       buildPrintCallouts(currentLocations);
-      setTimeout(() => {
-        window.print();
-      }, 150);
+      await waitForPrintImages(1500);
+      window.print();
     }
 
     document.addEventListener('DOMContentLoaded', () => {
