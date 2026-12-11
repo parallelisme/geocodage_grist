@@ -187,6 +187,20 @@
     #printCalloutsLayer {
       display: none;
     }
+    .print-city-label {
+      position: absolute;
+      transform: translate(0, -50%);
+      font-family: 'Marianne', sans-serif;
+      font-size: 9px;
+      font-weight: 600;
+      color: #1e293b;
+      background: rgba(255, 255, 255, 0.85);
+      padding: 1px 4px;
+      border-radius: 3px;
+      white-space: nowrap;
+      z-index: 880;
+      pointer-events: none;
+    }
     .print-callout {
       position: absolute;
       transform: translate(0, 0);
@@ -231,7 +245,8 @@
       height: 730px !important;
     }
     body.is-printing .fiche-pane,
-    body.is-printing .leaflet-control-container {
+    body.is-printing .leaflet-control-container,
+    body.is-printing .city-label-tooltip {
       display: none !important;
     }
     body.is-printing .map-pane,
@@ -274,7 +289,8 @@
         height: 730px !important;
       }
       .fiche-pane,
-      .leaflet-control-container {
+      .leaflet-control-container,
+      .city-label-tooltip {
         display: none !important;
       }
       .map-pane,
@@ -630,8 +646,21 @@
       const layer = document.getElementById('printCalloutsLayer');
       if (!map || !layer) return;
 
-      const cards = [];
+      const mode = document.getElementById('mapStyleMode')?.value || 'ign';
+      const showCityLabels = mode === 'clean';
+      const items = [];
+
       for (const loc of locations) {
+        if (showCityLabels && loc.ville) {
+          const cityPt = map.latLngToContainerPoint([loc.lat, loc.lng]);
+          const cityOffsetX = loc.isPrefecture ? 12 : 10;
+          items.push(`
+            <div class="print-city-label" style="left: ${(cityPt.x + cityOffsetX).toFixed(1)}px; top: ${cityPt.y.toFixed(1)}px;">
+              ${loc.ville}
+            </div>
+          `);
+        }
+
         const prefets = loc.agents.filter(a => a.isPrefet);
         if (!prefets.length) continue;
 
@@ -645,7 +674,7 @@
             ? `<img src="${p.photoUrl}" alt="${p.nom}" onerror="this.style.visibility='hidden'" />`
             : '';
 
-          cards.push(`
+          items.push(`
             <div class="print-callout" style="left: ${pt.x.toFixed(1)}px; top: ${(pt.y + stackOffsetPx).toFixed(1)}px;">
               ${imgHtml}
               <div class="print-callout-text">
@@ -657,7 +686,7 @@
         });
       }
 
-      layer.innerHTML = cards.join('');
+      layer.innerHTML = items.join('');
     }
 
     function waitForPrintImages(timeoutMs = 1500) {
