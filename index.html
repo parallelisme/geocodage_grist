@@ -167,7 +167,7 @@
     const OCCITANIE_CENTER = [43.7, 1.8];
     const OCCITANIE_ZOOM = 8;
     const ZOOM_THRESHOLD = 11;
-    const WEBISSIMO_IMG_BASE = 'https://webissimo.developpement-durable.gouv.fr/IMG/';
+    const WEBISSIMO_IMG_BASE = 'http://webissimo.developpement-durable.gouv.fr/IMG/';
 
     const URL_GEOJSON_DEPT =
       'https://raw.githubusercontent.com/gregoiredavid/france-geojson/master/regions/occitanie/departements-occitanie.geojson';
@@ -189,6 +189,12 @@
         return Number.isFinite(cleaned) ? cleaned : null;
       }
       return null;
+    }
+
+    function parseOrdre(val) {
+      if (val === null || val === undefined || val === '') return null;
+      const num = Number(String(val).replace(',', '.').trim());
+      return Number.isFinite(num) ? num : null;
     }
 
     function normalizeType(val) {
@@ -323,11 +329,13 @@
         }
 
         const fonction = r.Fonction || 'Fonction non renseignée';
+        const ordre = parseOrdre(r.Ordre);
         const photoUrl = isPrefetFonction(fonction) ? buildPhotoUrl(r.Photo) : '';
 
         locations.get(key).agents.push({
           nom: r.Nom || 'Nom non renseigné',
           fonction,
+          ordre,
           photoUrl
         });
       }
@@ -342,7 +350,14 @@
         return;
       }
 
-      const agentsHtml = loc.agents
+      const sortedAgents = [...loc.agents].sort((a, b) => {
+        const ordreA = a.ordre ?? Number.POSITIVE_INFINITY;
+        const ordreB = b.ordre ?? Number.POSITIVE_INFINITY;
+        if (ordreA !== ordreB) return ordreA - ordreB;
+        return a.fonction.localeCompare(b.fonction, 'fr');
+      });
+
+      const agentsHtml = sortedAgents
         .map(a => {
           const photoHtml = a.photoUrl
             ? `<img class="agent-photo" src="${a.photoUrl}" alt="Portrait de ${a.nom}" loading="lazy" onerror="this.style.display='none'" />`
@@ -363,7 +378,7 @@
       container.innerHTML = `
         <div class="fiche-type">${loc.typeRaw}</div>
         <h2 class="fiche-title">${loc.ville}</h2>
-        <div class="fiche-meta">${loc.departement || 'Département non précisé'} · ${loc.agents.length} fiche(s)</div>
+        <div class="fiche-meta">${loc.departement || 'Département non précisé'} · ${sortedAgents.length} fiche(s)</div>
         ${agentsHtml}
       `;
     }
