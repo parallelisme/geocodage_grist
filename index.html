@@ -156,9 +156,10 @@
     #printCalloutsLayer {
       display: none;
     }
+    /* Coin supérieur gauche positionné exactement sur (etiq_lat, etiq_long) */
     .print-callout {
       position: absolute;
-      transform: translate(-50%, -100%);
+      transform: translate(0, 0);
       background: rgba(255, 255, 255, 0.96);
       border: 1px solid #1e3a8a;
       border-radius: 6px;
@@ -288,8 +289,13 @@
 
   <script>
     const OCCITANIE_CENTER = [43.7, 1.8];
-    const OCCITANIE_ZOOM = 9;
+    const OCCITANIE_ZOOM = 8;
     const ZOOM_THRESHOLD = 11;
+
+    // Cadre Nord-Ouest [lat, long] et Sud-Est [lat, long] pour l'impression (à ajuster selon tes besoins)
+    const PRINT_BOUNDS_NW = [45.1, -0.2];
+    const PRINT_BOUNDS_SE = [42.2, 4.9];
+
     const WEBISSIMO_IMG_BASE =
       (window.location.protocol === 'https:' ? 'https:' : 'http:') +
       '//webissimo.developpement-durable.gouv.fr/IMG/';
@@ -307,6 +313,7 @@
     let rawRecords = [];
     let currentLocations = [];
     let selectedLocationKey = null;
+    let savedScreenView = null;
 
     function formatDateFr(date = new Date()) {
       return new Intl.DateTimeFormat('fr-FR', {
@@ -453,6 +460,9 @@
         const lng = parseCoord(r.Long);
         if (lat === null || lng === null) continue;
 
+        const etiqLat = parseCoord(r.etiq_lat);
+        const etiqLng = parseCoord(r.etiq_long);
+
         const dept = String(r.Departement || '').trim();
         const ville = String(r.Ville2 || r.Ville || 'Lieu inconnu').trim();
         const typeNorm = normalizeType(r.Type);
@@ -470,6 +480,8 @@
             isPrefecture: typeNorm === 'préfecture',
             lat,
             lng,
+            etiqLat: etiqLat !== null ? etiqLat : lat,
+            etiqLng: etiqLng !== null ? etiqLng : lng,
             agents: []
           });
         }
@@ -502,19 +514,21 @@
         const prefets = loc.agents.filter(a => a.isPrefet);
         if (!prefets.length) continue;
 
-        const pt = map.latLngToContainerPoint([loc.lat, loc.lng]);
+        // Coin supérieur gauche de l'étiquette ancré sur (etiq_lat, etiq_long)
+        const pt = map.latLngToContainerPoint([loc.etiqLat, loc.etiqLng]);
         const leftPct = (pt.x / mapRect.width) * 100;
         const topPct = (pt.y / mapRect.height) * 100;
         const deptLabel = loc.departement || 'Département non précisé';
         const villeLabel = loc.ville || '';
 
-        for (const p of prefets) {
+        prefets.forEach((p, idx) => {
+          const stackOffsetPx = idx * 46;
           const imgHtml = p.photoUrl
             ? `<img src="${p.photoUrl}" alt="${p.nom}" onerror="this.style.visibility='hidden'" />`
             : '';
 
           cards.push(`
-            <div class="print-callout" style="left: ${leftPct.toFixed(2)}%; top: ${topPct.toFixed(2)}%;">
+            <div class="print-callout" style="left: ${leftPct.toFixed(2)}%; top: calc(${topPct.toFixed(2)}% + ${stackOffsetPx}px);">
               ${imgHtml}
               <div class="print-callout-text">
                 <div class="print-callout-nom">${p.nom}</div>
@@ -522,7 +536,7 @@
               </div>
             </div>
           `);
-        }
+        });
       }
 
       layer.innerHTML = cards.join('');
@@ -620,19 +634,40 @@
       }
 
       if (bounds.length === 1) {
-        map.setView(bounds[0], 11);
+        map.setView(bounds[0], 10);
       } else if (bounds.length > 1) {
-        map.fitBounds(bounds, { padding: [4, 4], maxZoom: 12 });
-        map.setZoom(map.getZoom() + 1);
+        map.fitBounds(bounds, { padding: [24, 24], maxZoom: 10 });
       }
     }
 
-    async function triggerPrint() {
+    function preparePrintView() {
       updatePrintTitle();
-      if (map) {
-        map.invalidateSize({ animate: false });
+      if (!map) return;
+
+      if (!savedScreenView) {
+        savedScreenView = {
+          center: map.getCenter(),
+          zoom: map.getZoom()
+        };
       }
+
+      map.invalidateSize({ animate: false });
+      map.fitBounds([PRINT_BOUNDS_NW, PRINT_BOUNDS_SE], {
+        padding: [8, 8],
+        animate: false
+      });
       buildPrintCallouts(currentLocations);
+    }
+
+    function restoreScreenView() {
+      if (!map || !savedScreenView) return;
+      map.setView(savedScreenView.center, savedScreenView.zoom, { animate: false });
+      savedScreenView = null;
+      map.invalidateSize({ animate: false });
+    }
+
+    async function triggerPrint() {
+      preparePrintView();
       await waitForPrintImages(1500);
       window.print();
     }
@@ -643,11 +678,8 @@
       document.getElementById('filterDept').addEventListener('change', renderMapAndFiche);
       document.getElementById('filterType').addEventListener('change', renderMapAndFiche);
       document.getElementById('btnPrintMap').addEventListener('click', triggerPrint);
-      window.addEventListener('beforeprint', () => {
-        updatePrintTitle();
-        if (map) map.invalidateSize({ animate: false });
-        buildPrintCallouts(currentLocations);
-      });
+      window.addEventListener('beforeprint', preparePrintView);
+      window.addEventListener('afterprint', restoreScreenView);
 
       grist.ready({ requiredAccess: 'read table' });
       grist.onRecords((records) => {
