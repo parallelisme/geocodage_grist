@@ -45,9 +45,16 @@
     .smooth-gray-tile {
       filter: grayscale(100%) opacity(65%) brightness(118%);
     }
+
+    /* Mode "Sans fond IGN" */
     .no-base-tiles .leaflet-tile-pane {
       display: none !important;
     }
+    /* Mode "Avec fond IGN" : on masque les étiquettes de villes pour éviter les doublons avec la carte IGN */
+    .hide-city-labels .city-label-tooltip {
+      display: none !important;
+    }
+
     .marker-pref {
       width: 16px;
       height: 16px;
@@ -65,7 +72,7 @@
       box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
     }
     .city-label-tooltip {
-      background: rgba(255, 255, 255, 0.85);
+      background: rgba(255, 255, 255, 0.88);
       border: none;
       box-shadow: none;
       color: #1e293b;
@@ -86,7 +93,7 @@
       overflow-y: auto;
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 10px;
     }
     .toolbar {
       display: flex;
@@ -110,6 +117,7 @@
     }
     .filters {
       display: flex;
+      flex-direction: column;
       gap: 8px;
     }
     select {
@@ -216,6 +224,22 @@
       color: #475569;
     }
 
+    /* Gabarit A4 paysage verrouillé pendant la préparation d'impression */
+    body.is-printing .app-layout {
+      display: block !important;
+      width: 1060px !important;
+      height: 730px !important;
+    }
+    body.is-printing .fiche-pane,
+    body.is-printing .leaflet-control-container {
+      display: none !important;
+    }
+    body.is-printing .map-pane,
+    body.is-printing #mapCanvas {
+      width: 1060px !important;
+      height: 730px !important;
+    }
+
     @media (max-width: 820px) {
       .app-layout {
         grid-template-columns: 1fr;
@@ -230,15 +254,15 @@
     @media print {
       @page {
         size: A4 landscape;
-        margin: 8mm;
+        margin: 6mm;
       }
       * {
         -webkit-print-color-adjust: exact !important;
         print-color-adjust: exact !important;
       }
       html, body {
-        width: 100% !important;
-        height: 100% !important;
+        width: 1060px !important;
+        height: 730px !important;
         margin: 0 !important;
         padding: 0 !important;
         overflow: hidden !important;
@@ -246,8 +270,8 @@
       }
       .app-layout {
         display: block !important;
-        width: 100% !important;
-        height: 100% !important;
+        width: 1060px !important;
+        height: 730px !important;
       }
       .fiche-pane,
       .leaflet-control-container {
@@ -256,8 +280,8 @@
       .map-pane,
       #mapCanvas {
         position: relative !important;
-        width: 100% !important;
-        height: 100% !important;
+        width: 1060px !important;
+        height: 730px !important;
         left: 0 !important;
         top: 0 !important;
         overflow: hidden !important;
@@ -284,8 +308,8 @@
         position: absolute;
         top: 0;
         left: 0;
-        width: 100%;
-        height: 100%;
+        width: 1060px;
+        height: 730px;
         z-index: 950;
         pointer-events: none;
       }
@@ -298,7 +322,7 @@
 </head>
 <body>
   <div class="app-layout">
-    <div class="map-pane" id="mapPane">
+    <div class="map-pane hide-city-labels" id="mapPane">
       <div id="printTitleBanner"></div>
       <div id="mapCanvas"></div>
       <div id="printCalloutsLayer" aria-hidden="true"></div>
@@ -309,8 +333,12 @@
         <button type="button" class="btn-print" id="btnPrintMap">🖨️ Exporter / Imprimer</button>
       </div>
       <div class="filters">
-        <select id="filterDept">
+        <select id="filterDept" aria-label="Filtrer par département">
           <option value="">Tous les départements</option>
+        </select>
+        <select id="mapStyleMode" aria-label="Style du fond de carte">
+          <option value="ign">Avec fond IGN</option>
+          <option value="clean">Sans fond IGN (noms des villes)</option>
         </select>
       </div>
       <div id="ficheContent" class="fiche-card">
@@ -361,6 +389,20 @@
       const banner = document.getElementById('printTitleBanner');
       if (banner) {
         banner.textContent = `Corps préfectoral en Occitanie au ${formatDateFr(new Date())}`;
+      }
+    }
+
+    function applyMapStyleMode() {
+      const mode = document.getElementById('mapStyleMode')?.value || 'ign';
+      const mapPane = document.getElementById('mapPane');
+      if (!mapPane) return;
+
+      if (mode === 'clean') {
+        mapPane.classList.add('no-base-tiles');
+        mapPane.classList.remove('hide-city-labels');
+      } else {
+        mapPane.classList.remove('no-base-tiles');
+        mapPane.classList.add('hide-city-labels');
       }
     }
 
@@ -416,27 +458,18 @@
       return `${WEBISSIMO_IMG_BASE}${cleanSuffix}`;
     }
 
-    function setBaseTilesEnabled(enabled) {
-      const mapPane = document.getElementById('mapPane');
-      if (!mapPane) return;
-      mapPane.classList.toggle('no-base-tiles', !enabled);
-    }
-
-    function waitForBaseTiles(timeoutMs = 1400) {
+    function waitForBaseTiles(timeoutMs = 1500) {
       return new Promise(resolve => {
-        if (!baseTileLayer || !map) {
-          resolve(false);
+        const mode = document.getElementById('mapStyleMode')?.value || 'ign';
+        if (mode === 'clean' || !baseTileLayer || !map) {
+          resolve(true);
           return;
         }
 
         const imgs = [...document.querySelectorAll('.leaflet-tile-pane img.leaflet-tile')];
         if (!imgs.length) {
-          const timer = setTimeout(() => {
-            const nowImgs = [...document.querySelectorAll('.leaflet-tile-pane img.leaflet-tile')];
-            const ok = nowImgs.length > 0 && nowImgs.every(img => img.complete && img.naturalWidth > 0);
-            resolve(ok);
-          }, 300);
-          return () => clearTimeout(timer);
+          setTimeout(() => resolve(true), 250);
+          return;
         }
 
         const checkAll = () => imgs.every(img => img.complete && img.naturalWidth > 0);
@@ -462,7 +495,11 @@
     }
 
     function initMap() {
-      map = L.map('mapCanvas', { preferCanvas: true }).setView(OCCITANIE_CENTER, OCCITANIE_ZOOM);
+      map = L.map('mapCanvas', {
+        preferCanvas: true,
+        zoomSnap: 0.25,
+        zoomDelta: 0.5
+      }).setView(OCCITANIE_CENTER, OCCITANIE_ZOOM);
 
       baseTileLayer = L.tileLayer(
         'https://data.geopf.fr/wmts?' +
@@ -697,7 +734,7 @@
           iconAnchor: loc.isPrefecture ? [8, 8] : [6, 6]
         });
 
-        const offsetX = loc.isPrefecture ? 12 : 10;
+        const offsetX = loc.isPrefecture ? 11 : 9;
 
         L.marker(coords, { icon })
           .bindTooltip(loc.ville, {
@@ -728,9 +765,10 @@
       }
     }
 
-    async function preparePrintView(allowTiles = true) {
+    async function preparePrintView() {
       isPreparingPrint = true;
       updatePrintTitle();
+      applyMapStyleMode();
       if (!map) return;
 
       if (!savedScreenView) {
@@ -740,48 +778,44 @@
         };
       }
 
-      setBaseTilesEnabled(true);
+      document.body.classList.add('is-printing');
       map.invalidateSize({ animate: false });
       map.fitBounds([PRINT_BOUNDS_NW, PRINT_BOUNDS_SE], {
-        padding: [8, 8],
+        padding: [0, 0],
         animate: false
       });
       map.invalidateSize({ animate: false });
 
-      if (allowTiles) {
-        const allTilesLoaded = await waitForBaseTiles(1200);
-        // Hypothèse haute : tout le fond est complet, sinon pas de fond partiel
-        setBaseTilesEnabled(allTilesLoaded);
-      } else {
-        setBaseTilesEnabled(false);
-      }
-
+      await waitForBaseTiles(1500);
       buildPrintCallouts(currentLocations);
       await waitForPrintImages(1500);
       isPreparingPrint = false;
     }
 
     function restoreScreenView() {
-      setBaseTilesEnabled(true);
+      document.body.classList.remove('is-printing');
+      applyMapStyleMode();
       if (!map || !savedScreenView) return;
+      map.invalidateSize({ animate: false });
       map.setView(savedScreenView.center, savedScreenView.zoom, { animate: false });
       savedScreenView = null;
-      map.invalidateSize({ animate: false });
     }
 
     async function triggerPrint() {
-      await preparePrintView(true);
+      await preparePrintView();
       window.print();
     }
 
     document.addEventListener('DOMContentLoaded', () => {
       initMap();
       updatePrintTitle();
+      applyMapStyleMode();
       document.getElementById('filterDept').addEventListener('change', renderMapAndFiche);
+      document.getElementById('mapStyleMode').addEventListener('change', applyMapStyleMode);
       document.getElementById('btnPrintMap').addEventListener('click', triggerPrint);
       window.addEventListener('beforeprint', () => {
         if (!isPreparingPrint) {
-          preparePrintView(false);
+          preparePrintView();
         }
       });
       window.addEventListener('afterprint', restoreScreenView);
