@@ -72,19 +72,28 @@
       box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
     }
     .city-label-tooltip {
-      background: rgba(255, 255, 255, 0.88);
+      background: rgba(255, 255, 255, 0.85);
       border: none;
       box-shadow: none;
-      color: #1e293b;
       font-family: 'Marianne', sans-serif;
-      font-size: 10px;
-      font-weight: 600;
-      padding: 1px 4px;
       border-radius: 3px;
       white-space: nowrap;
     }
     .city-label-tooltip::before {
       display: none;
+    }
+    .city-label-pref {
+      color: #0f172a;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 1px 4px;
+    }
+    .city-label-souspref {
+      color: #334155;
+      font-size: 8px;
+      font-weight: 500;
+      padding: 0 3px;
+      line-height: 1.1;
     }
     .fiche-pane {
       background: #ffffff;
@@ -189,17 +198,28 @@
     }
     .print-city-label {
       position: absolute;
-      transform: translate(0, -50%);
       font-family: 'Marianne', sans-serif;
-      font-size: 9px;
-      font-weight: 600;
-      color: #1e293b;
-      background: rgba(255, 255, 255, 0.85);
-      padding: 1px 4px;
+      background: rgba(255, 255, 255, 0.82);
       border-radius: 3px;
       white-space: nowrap;
       z-index: 880;
       pointer-events: none;
+    }
+    .print-city-label.is-pref {
+      transform: translate(0, -50%);
+      font-size: 9.5px;
+      font-weight: 700;
+      color: #0f172a;
+      padding: 1px 4px;
+    }
+    .print-city-label.is-souspref {
+      transform: translate(-50%, 0);
+      font-size: 7.5px;
+      font-weight: 500;
+      color: #334155;
+      padding: 0 3px;
+      line-height: 1.1;
+      text-align: center;
     }
     .print-callout {
       position: absolute;
@@ -653,12 +673,19 @@
       for (const loc of locations) {
         if (showCityLabels && loc.ville) {
           const cityPt = map.latLngToContainerPoint([loc.lat, loc.lng]);
-          const cityOffsetX = loc.isPrefecture ? 12 : 10;
-          items.push(`
-            <div class="print-city-label" style="left: ${(cityPt.x + cityOffsetX).toFixed(1)}px; top: ${cityPt.y.toFixed(1)}px;">
-              ${loc.ville}
-            </div>
-          `);
+          if (loc.isPrefecture) {
+            items.push(`
+              <div class="print-city-label is-pref" style="left: ${(cityPt.x + 11).toFixed(1)}px; top: ${cityPt.y.toFixed(1)}px;">
+                ${loc.ville}
+              </div>
+            `);
+          } else {
+            items.push(`
+              <div class="print-city-label is-souspref" style="left: ${cityPt.x.toFixed(1)}px; top: ${(cityPt.y + 8).toFixed(1)}px;">
+                ${loc.ville}
+              </div>
+            `);
+          }
         }
 
         const prefets = loc.agents.filter(a => a.isPrefet);
@@ -763,15 +790,22 @@
           iconAnchor: loc.isPrefecture ? [8, 8] : [6, 6]
         });
 
-        const offsetX = loc.isPrefecture ? 11 : 9;
+        const tooltipOptions = loc.isPrefecture
+          ? {
+              permanent: true,
+              direction: 'right',
+              offset: [11, 0],
+              className: 'city-label-tooltip city-label-pref'
+            }
+          : {
+              permanent: true,
+              direction: 'bottom',
+              offset: [0, 7],
+              className: 'city-label-tooltip city-label-souspref'
+            };
 
         L.marker(coords, { icon })
-          .bindTooltip(loc.ville, {
-            permanent: true,
-            direction: 'right',
-            offset: [offsetX, 0],
-            className: 'city-label-tooltip'
-          })
+          .bindTooltip(loc.ville, tooltipOptions)
           .on('click', () => {
             selectedLocationKey = loc.key;
             renderFiche(loc);
