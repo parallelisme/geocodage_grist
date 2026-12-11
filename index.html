@@ -31,6 +31,7 @@
       position: relative;
       height: 100%;
       width: 100%;
+      overflow: hidden;
     }
     #mapCanvas {
       width: 100%;
@@ -63,6 +64,26 @@
       display: flex;
       flex-direction: column;
       gap: 12px;
+    }
+    .toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .btn-print {
+      padding: 7px 12px;
+      border: 1px solid #1d4ed8;
+      border-radius: 6px;
+      background: #1d4ed8;
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .btn-print:hover {
+      background: #1e40af;
     }
     .filters {
       display: flex;
@@ -129,6 +150,47 @@
       flex-shrink: 0;
       background: #f3f4f6;
     }
+
+    /* Calque d'annotation réservé à l'impression */
+    #printCalloutsLayer {
+      display: none;
+    }
+    .print-callout {
+      position: absolute;
+      transform: translate(-50%, -100%);
+      background: rgba(255, 255, 255, 0.96);
+      border: 1px solid #1e3a8a;
+      border-radius: 6px;
+      padding: 4px 6px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+      max-width: 195px;
+      z-index: 900;
+      pointer-events: none;
+    }
+    .print-callout img {
+      width: 34px;
+      height: 34px;
+      border-radius: 4px;
+      object-fit: cover;
+      object-position: top center;
+      flex-shrink: 0;
+      border: 1px solid #cbd5e1;
+    }
+    .print-callout-text {
+      font-size: 9.5px;
+      line-height: 1.2;
+      color: #111827;
+    }
+    .print-callout-nom {
+      font-weight: 700;
+    }
+    .print-callout-meta {
+      color: #475569;
+    }
+
     @media (max-width: 820px) {
       .app-layout {
         grid-template-columns: 1fr;
@@ -139,14 +201,47 @@
         border-top: 1px solid #e5e7eb;
       }
     }
+
+    @media print {
+      @page {
+        size: A4 landscape;
+        margin: 8mm;
+      }
+      html, body, .app-layout, .map-pane, #mapCanvas {
+        width: 100% !important;
+        height: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        overflow: visible !important;
+      }
+      .app-layout {
+        display: block !important;
+      }
+      .fiche-pane,
+      .leaflet-control-container {
+        display: none !important;
+      }
+      #printCalloutsLayer {
+        display: block !important;
+        position: absolute;
+        inset: 0;
+        z-index: 950;
+        pointer-events: none;
+      }
+    }
   </style>
 </head>
 <body>
   <div class="app-layout">
     <div class="map-pane">
       <div id="mapCanvas"></div>
+      <div id="printCalloutsLayer" aria-hidden="true"></div>
     </div>
     <aside class="fiche-pane" id="fichePanel">
+      <div class="toolbar">
+        <strong style="font-size: 14px;">Corps préfectoral</strong>
+        <button type="button" class="btn-print" id="btnPrintMap">🖨️ Exporter / Imprimer</button>
+      </div>
       <div class="filters">
         <select id="filterDept">
           <option value="">Tous les départements</option>
@@ -180,6 +275,7 @@
     const geoJsonCache = new Map();
 
     let rawRecords = [];
+    let currentLocations = [];
     let selectedLocationKey = null;
 
     function parseCoord(val) {
@@ -192,9 +288,9 @@
     }
 
     function parseOrdre(val) {
-      if (val === null || val === undefined || val === '') return null;
+      if (val === null || val === undefined || val === '') return 99;
       const num = Number(String(val).replace(',', '.').trim());
-      return Number.isFinite(num) ? num : null;
+      return Number.isFinite(num) ? num : 99;
     }
 
     function normalizeType(val) {
@@ -336,11 +432,48 @@
           nom: r.Nom || 'Nom non renseigné',
           fonction,
           ordre,
+          isPrefet: isPrefetFonction(fonction),
           photoUrl
         });
       }
 
       return [...locations.values()];
+    }
+
+    function buildPrintCallouts(locations) {
+      const layer = document.getElementById('printCalloutsLayer');
+      if (!map || !layer) return;
+
+      const mapRect = document.getElementById('mapCanvas').getBoundingClientRect();
+      if (!mapRect.width || !mapRect.height) return;
+
+      const cards = [];
+      for (const loc of locations) {
+        const prefets = loc.agents.filter(a => a.isPrefet);
+        if (!prefets.length) continue;
+
+        const pt = map.latLngToContainerPoint([loc.lat, loc.lng]);
+        const leftPct = (pt.x / mapRect.width) * 100;
+        const topPct = (pt.y / mapRect.height) * 100;
+
+        for (const p of prefets) {
+          const imgHtml = p.photoUrl
+            ? `<img src="${p.photoUrl}" alt="${p.nom}" onerror="this.style.display='none'" />`
+            : '';
+
+          cards.push(`
+            <div class="print-callout" style="left: ${leftPct.toFixed(2)}%; top: ${topPct.toFixed(2)}%;">
+              ${imgHtml}
+              <div class="print-callout-text">
+                <div class="print-callout-nom">${p.nom}</div>
+                <div class="print-callout-meta">${loc.ville} (${loc.departement || '—'})</div>
+              </div>
+            </div>
+          `);
+        }
+      }
+
+      layer.innerHTML = cards.join('');
     }
 
     function renderFiche(loc) {
@@ -351,9 +484,7 @@
       }
 
       const sortedAgents = [...loc.agents].sort((a, b) => {
-        const ordreA = a.ordre ?? Number.POSITIVE_INFINITY;
-        const ordreB = b.ordre ?? Number.POSITIVE_INFINITY;
-        if (ordreA !== ordreB) return ordreA - ordreB;
+        if (a.ordre !== b.ordre) return a.ordre - b.ordre;
         return a.fonction.localeCompare(b.fonction, 'fr');
       });
 
@@ -385,10 +516,10 @@
 
     function renderMapAndFiche() {
       markersGroup.clearLayers();
-      const locations = groupByLocation(rawRecords);
+      currentLocations = groupByLocation(rawRecords);
       const bounds = [];
 
-      for (const loc of locations) {
+      for (const loc of currentLocations) {
         const coords = [loc.lat, loc.lng];
         bounds.push(coords);
 
@@ -407,7 +538,7 @@
           .addTo(markersGroup);
       }
 
-      const activeLoc = locations.find(l => l.key === selectedLocationKey) || locations[0] || null;
+      const activeLoc = currentLocations.find(l => l.key === selectedLocationKey) || currentLocations[0] || null;
       if (activeLoc) {
         selectedLocationKey = activeLoc.key;
         renderFiche(activeLoc);
@@ -420,10 +551,25 @@
       }
     }
 
+    function triggerPrint() {
+      if (map) {
+        map.invalidateSize({ animate: false });
+      }
+      buildPrintCallouts(currentLocations);
+      setTimeout(() => {
+        window.print();
+      }, 150);
+    }
+
     document.addEventListener('DOMContentLoaded', () => {
       initMap();
       document.getElementById('filterDept').addEventListener('change', renderMapAndFiche);
       document.getElementById('filterType').addEventListener('change', renderMapAndFiche);
+      document.getElementById('btnPrintMap').addEventListener('click', triggerPrint);
+      window.addEventListener('beforeprint', () => {
+        if (map) map.invalidateSize({ animate: false });
+        buildPrintCallouts(currentLocations);
+      });
 
       grist.ready({ requiredAccess: 'read table' });
       grist.onRecords((records) => {
