@@ -450,32 +450,24 @@
     function groupByLocation(records) {
       const deptFilter = document.getElementById('filterDept').value;
       const locations = new Map();
-      const debugRows = [];
 
       for (const r of records) {
         const lat = parseCoord(r.Lat);
         const lng = parseCoord(r.Long);
         if (lat === null || lng === null) continue;
 
-        const etiqLat = parseCoord(r.etiq_lat);
-        const etiqLng = parseCoord(r.etiq_long);
+        const rawEtiqLat = parseCoord(r.etiq_lat);
+        const rawEtiqLng = parseCoord(r.etiq_long);
+        const hasEtiqLat = rawEtiqLat !== null && rawEtiqLat !== 0;
+        const hasEtiqLng = rawEtiqLng !== null && rawEtiqLng !== 0;
 
         const dept = String(r.Departement || '').trim();
         const ville = String(r.Ville2 || r.Ville || 'Lieu inconnu').trim();
         const typeNorm = normalizeType(r.Type);
+        const fonction = r.Fonction || 'Fonction non renseignée';
+        const isPrefet = isPrefetFonction(fonction);
 
         if (deptFilter && dept !== deptFilter) continue;
-
-        debugRows.push({
-          ville,
-          dept,
-          nom: r.Nom,
-          fonction: r.Fonction,
-          etiq_lat_brut: r.etiq_lat,
-          etiq_long_brut: r.etiq_long,
-          etiqLat,
-          etiqLng
-        });
 
         const key = `${ville}__${lat.toFixed(5)}__${lng.toFixed(5)}`;
         if (!locations.has(key)) {
@@ -487,27 +479,31 @@
             isPrefecture: typeNorm === 'préfecture',
             lat,
             lng,
-            etiqLat: etiqLat !== null ? etiqLat : lat,
-            etiqLng: etiqLng !== null ? etiqLng : lng,
+            etiqLat: hasEtiqLat ? rawEtiqLat : lat,
+            etiqLng: hasEtiqLng ? rawEtiqLng : lng,
+            hasCustomEtiq: hasEtiqLat && hasEtiqLng,
             agents: []
           });
+        } else {
+          const loc = locations.get(key);
+          if (hasEtiqLat && hasEtiqLng && (!loc.hasCustomEtiq || isPrefet)) {
+            loc.etiqLat = rawEtiqLat;
+            loc.etiqLng = rawEtiqLng;
+            loc.hasCustomEtiq = true;
+          }
         }
 
-        const fonction = r.Fonction || 'Fonction non renseignée';
         const ordre = parseOrdre(r.Ordre);
-        const photoUrl = isPrefetFonction(fonction) ? buildPhotoUrl(r.Photo) : '';
+        const photoUrl = isPrefet ? buildPhotoUrl(r.Photo) : '';
 
         locations.get(key).agents.push({
           nom: r.Nom || 'Nom non renseigné',
           fonction,
           ordre,
-          isPrefet: isPrefetFonction(fonction),
+          isPrefet,
           photoUrl
         });
       }
-
-      console.log('[DIAG etiq_lat / etiq_long] Données reçues de Grist :');
-      console.table(debugRows);
 
       return [...locations.values()];
     }
@@ -516,33 +512,15 @@
       const layer = document.getElementById('printCalloutsLayer');
       if (!map || !layer) return;
 
-      const rect = document.getElementById('mapCanvas').getBoundingClientRect();
-      console.log('[DIAG printCallouts]', {
-        zoom: map.getZoom(),
-        center: map.getCenter(),
-        mapWidth: rect.width,
-        mapHeight: rect.height
-      });
-
       const cards = [];
-      const pxDebug = [];
-
       for (const loc of locations) {
         const prefets = loc.agents.filter(a => a.isPrefet);
         if (!prefets.length) continue;
 
+        // Coin supérieur gauche de l'étiquette ancré sur (etiq_lat, etiq_long)
         const pt = map.latLngToContainerPoint([loc.etiqLat, loc.etiqLng]);
         const deptLabel = loc.departement || 'Département non précisé';
         const villeLabel = loc.ville || '';
-
-        pxDebug.push({
-          ville: loc.ville,
-          dept: loc.departement,
-          etiqLat: loc.etiqLat,
-          etiqLng: loc.etiqLng,
-          xPx: Math.round(pt.x),
-          yPx: Math.round(pt.y)
-        });
 
         prefets.forEach((p, idx) => {
           const stackOffsetPx = idx * 46;
@@ -562,7 +540,6 @@
         });
       }
 
-      console.table(pxDebug);
       layer.innerHTML = cards.join('');
     }
 
