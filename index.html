@@ -151,7 +151,8 @@
       background: #f3f4f6;
     }
 
-    /* Calque d'annotation réservé à l'impression */
+    /* Titre et calque d'annotation réservés à l'impression */
+    #printTitleBanner,
     #printCalloutsLayer {
       display: none;
     }
@@ -226,6 +227,23 @@
       .leaflet-control-container {
         display: none !important;
       }
+      #printTitleBanner {
+        display: block !important;
+        position: absolute;
+        top: 6px;
+        left: 10px;
+        right: 10px;
+        z-index: 960;
+        font-family: 'Marianne', sans-serif;
+        font-size: 16px;
+        font-weight: 700;
+        color: #111827;
+        background: rgba(255, 255, 255, 0.92);
+        padding: 4px 10px;
+        border-radius: 6px;
+        border: 1px solid #cbd5e1;
+        pointer-events: none;
+      }
       #printCalloutsLayer {
         display: block !important;
         position: absolute;
@@ -243,6 +261,7 @@
 <body>
   <div class="app-layout">
     <div class="map-pane">
+      <div id="printTitleBanner"></div>
       <div id="mapCanvas"></div>
       <div id="printCalloutsLayer" aria-hidden="true"></div>
     </div>
@@ -271,7 +290,6 @@
     const OCCITANIE_CENTER = [43.7, 1.8];
     const OCCITANIE_ZOOM = 9;
     const ZOOM_THRESHOLD = 11;
-    // Utilise le protocole courant (https si la page est en https, sinon http) pour limiter les blocages mixed-content
     const WEBISSIMO_IMG_BASE =
       (window.location.protocol === 'https:' ? 'https:' : 'http:') +
       '//webissimo.developpement-durable.gouv.fr/IMG/';
@@ -289,6 +307,21 @@
     let rawRecords = [];
     let currentLocations = [];
     let selectedLocationKey = null;
+
+    function formatDateFr(date = new Date()) {
+      return new Intl.DateTimeFormat('fr-FR', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric'
+      }).format(date);
+    }
+
+    function updatePrintTitle() {
+      const banner = document.getElementById('printTitleBanner');
+      if (banner) {
+        banner.textContent = `Corps préfectoral en Occitanie au ${formatDateFr(new Date())}`;
+      }
+    }
 
     function parseCoord(val) {
       if (typeof val === 'number') return Number.isFinite(val) ? val : null;
@@ -472,6 +505,8 @@
         const pt = map.latLngToContainerPoint([loc.lat, loc.lng]);
         const leftPct = (pt.x / mapRect.width) * 100;
         const topPct = (pt.y / mapRect.height) * 100;
+        const deptLabel = loc.departement || 'Département non précisé';
+        const villeLabel = loc.ville || '';
 
         for (const p of prefets) {
           const imgHtml = p.photoUrl
@@ -483,7 +518,7 @@
               ${imgHtml}
               <div class="print-callout-text">
                 <div class="print-callout-nom">${p.nom}</div>
-                <div class="print-callout-meta">${loc.ville} (${loc.departement || '—'})</div>
+                <div class="print-callout-meta">${deptLabel}${villeLabel ? ` · ${villeLabel}` : ''}</div>
               </div>
             </div>
           `);
@@ -587,11 +622,13 @@
       if (bounds.length === 1) {
         map.setView(bounds[0], 11);
       } else if (bounds.length > 1) {
-        map.fitBounds(bounds, { padding: [12, 12], maxZoom: 11 });
+        map.fitBounds(bounds, { padding: [4, 4], maxZoom: 12 });
+        map.setZoom(map.getZoom() + 1);
       }
     }
 
     async function triggerPrint() {
+      updatePrintTitle();
       if (map) {
         map.invalidateSize({ animate: false });
       }
@@ -602,10 +639,12 @@
 
     document.addEventListener('DOMContentLoaded', () => {
       initMap();
+      updatePrintTitle();
       document.getElementById('filterDept').addEventListener('change', renderMapAndFiche);
       document.getElementById('filterType').addEventListener('change', renderMapAndFiche);
       document.getElementById('btnPrintMap').addEventListener('click', triggerPrint);
       window.addEventListener('beforeprint', () => {
+        updatePrintTitle();
         if (map) map.invalidateSize({ animate: false });
         buildPrintCallouts(currentLocations);
       });
